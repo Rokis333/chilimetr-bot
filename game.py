@@ -10,6 +10,9 @@ from texts import START_WORDS
 # !чили, /чили, !Чили, «  /ЧИЛИ  ». Регистр не важен, пробелы по краям допускаются.
 CHILI_COMMAND_RE = re.compile(r'^\s*[!/]\s*чили\s*$', re.IGNORECASE)
 
+# !Топ чили, /Топ чили — регистр не важен, пробелы по краям допускаются.
+TOP_COMMAND_RE = re.compile(r'^\s*[!/]\s*топ\s+чили\s*$', re.IGNORECASE)
+
 # Винительный падеж: «Повтори через 1 минуту 1 секунду», «через 2 минуты 5 секунд».
 _MINUTE_FORMS = ('минуту', 'минуты', 'минут')
 _SECOND_FORMS = ('секунду', 'секунды', 'секунд')
@@ -18,6 +21,11 @@ _SECOND_FORMS = ('секунду', 'секунды', 'секунд')
 def is_chili_command(text: str | None) -> bool:
     """True, если текст — команда !чили или /чили (без учёта регистра)."""
     return bool(text) and CHILI_COMMAND_RE.match(text) is not None
+
+
+def is_top_command(text: str | None) -> bool:
+    """True, если текст — команда !Топ чили или /Топ чили (без учёта регистра)."""
+    return bool(text) and TOP_COMMAND_RE.match(text) is not None
 
 
 def plural_ru(number: int, forms: tuple[str, str, str]) -> str:

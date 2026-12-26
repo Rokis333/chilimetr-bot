@@ -74,6 +74,15 @@ class Storage:
         self._conn.commit()
         return new_total
 
+    def get_top(self, peer_id: int, limit: int = 10) -> list[tuple[int, int]]:
+        """Топ беседы по съеденным чили: [(user_id, total), ...] от большего к меньшему."""
+        rows = self._conn.execute(
+            'SELECT user_id, total FROM eaten WHERE peer_id = ? AND total > 0 '
+            'ORDER BY total DESC, user_id ASC LIMIT ?',
+            (int(peer_id), int(limit)),
+        ).fetchall()
+        return [(int(row['user_id']), int(row['total'])) for row in rows]
+
     # --- кэш имён пользователей ---
 
     def get_user(self, user_id: int) -> tuple[str | None, int | None]:

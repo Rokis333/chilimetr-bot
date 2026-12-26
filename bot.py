@@ -26,6 +26,7 @@ from game import (
     format_remaining,
     is_chili_command,
     is_start_command,
+    is_top_command,
     remaining_seconds,
 )
 from keyboards import dumps as keyboard_dumps
@@ -37,8 +38,10 @@ from texts import (
     INVITE_HINT,
     OUTDATED_BUTTON_HINT,
     START_TEXT,
+    TOP_CHAT_ONLY_TEXT,
     eat_cooldown_text,
     eat_success_text,
+    top_text,
 )
 from vk_client import VkApiError, VkClient
 
@@ -309,6 +312,9 @@ class ChilimetrBot:
     def _handle_dialog(self, peer_id: int, text: str, payload: dict) -> None:
         if is_start_command(payload, text):
             self.send_start(peer_id)
+        elif is_top_command(text):
+            # Топ считается по беседе — в личном диалоге подсказываем и даём кнопку.
+            self._send_message(peer_id, TOP_CHAT_ONLY_TEXT, keyboard=self._invite_keyboard_json())
         elif is_chili_command(text):
             # Команда игровая и работает в беседах — подсказываем и даём кнопку.
             self._send_message(peer_id, CHAT_ONLY_TEXT, keyboard=self._invite_keyboard_json())
@@ -322,6 +328,9 @@ class ChilimetrBot:
     # --- беседы (чаты) ---
 
     def _handle_chat_message(self, peer_id: int, user_id: int, text: str) -> None:
+        if is_top_command(text):
+            self.send_top(peer_id)
+            return
         if not is_chili_command(text):
             return
         now = int(self.clock())
@@ -337,6 +346,13 @@ class ChilimetrBot:
         new_total = self.storage.apply_eat(peer_id, user_id, count, now)
         reply = eat_success_text(name, count, new_total)
         self._send_message(peer_id, reply)
+
+    def send_top(self, peer_id: int) -> None:
+        """Отправляет в беседу топ-10 игроков по съеденным чили."""
+        now = int(self.clock())
+        rows = self.storage.get_top(peer_id, limit=10)
+        names = [self._display_name(uid, now) for uid, _ in rows]
+        self._send_message(peer_id, top_text(names))
 
     def _display_name(self, user_id: int, now: int) -> str:
         cached_name, updated_at = self.storage.get_user(user_id)

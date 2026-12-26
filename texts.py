@@ -38,6 +38,24 @@ CHAT_ONLY_TEXT = (
     'ему права администратора — тогда он начнёт считать перчики.'
 )
 
+# Ответ на команду !Топ чили.
+TOP_HEADER = '📈 Топ чили на сегодня:'
+TOP_LIMIT = 10
+
+# Если в беседе ещё никто не съел ни одного чили.
+TOP_EMPTY_TEXT = (
+    '📈 Топ чили на сегодня:\n'
+    'Пока пусто — никто ещё не съел ни одного чили. Напиши !чили и стань первым!'
+)
+
+# Ответ в личном диалоге сообщества, если !Топ чили написали не в беседе.
+TOP_CHAT_ONLY_TEXT = (
+    'Команда !Топ чили работает в беседах. Добавьте бота в беседу и выдайте '
+    'ему права администратора — тогда он покажет топ.'
+)
+
+_TOP_MEDALS = ('🏆', '🥈', '🥉')
+
 # Слова, которые считаются командой «Начать», если payload не пришёл.
 START_WORDS = ('начать', 'start', '/start', '!start', '!начать')
 
@@ -60,3 +78,16 @@ def eat_cooldown_text(name: str, time_left: str, total: int) -> str:
         f'Повтори через {time_left}\n'
         f'Съедено всего - {total} шт. 🌶️'
     )
+
+
+def top_text(names: list[str]) -> str:
+    """Сообщение с топом: первые три места с медалями, остальные — просто номерами."""
+    if not names:
+        return TOP_EMPTY_TEXT
+    lines = [TOP_HEADER]
+    for place, name in enumerate(names[:TOP_LIMIT], start=1):
+        if place <= len(_TOP_MEDALS):
+            lines.append(f'{_TOP_MEDALS[place - 1]} {place}. {name}')
+        else:
+            lines.append(f'{place}. {name}')
+    return '\n'.join(lines)
