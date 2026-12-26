@@ -23,16 +23,21 @@ class Storage:
     def _init_schema(self) -> None:
         self._conn.execute('PRAGMA journal_mode=WAL')
         self._conn.execute('PRAGMA synchronous=NORMAL')
+        self._migrate_eaten_table()
         self._conn.execute(
             '''
-            CREATE TABLE IF NOT EXISTS eaten (
-                peer_id  INTEGER NOT NULL,
-                user_id  INTEGER NOT NULL,
-                total    INTEGER NOT NULL DEFAULT 0,
-                last_at  INTEGER,
-                PRIMARY KEY (peer_id, user_id)
+            CREATE TABLE IF NOT EXISTS eats (
+                id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                peer_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                kind    TEXT NOT NULL,
+                amount  INTEGER NOT NULL,
+                at      INTEGER NOT NULL
             )
             '''
+        )
+        self._conn.execute(
+            'CREATE INDEX IF NOT EXISTS idx_eats_peer_kind_at ON eats (peer_id, kind, at)'
         )
         self._conn.execute(
             '''
@@ -45,42 +50,94 @@ class Storage:
         )
         self._conn.commit()
 
+    def _migrate_eaten_table(self) -> None:
+        """Создаёт eaten с видом продукта; старую таблицу без kind переносит как чили."""
+        row = self._conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'eaten'"
+        ).fetchone()
+        create_sql = '''
+            CREATE TABLE eaten (
+                peer_id  INTEGER NOT NULL,
+                user_id  INTEGER NOT NULL,
+                kind     TEXT NOT NULL DEFAULT 'chili',
+                total    INTEGER NOT NULL DEFAULT 0,
+                last_at  INTEGER,
+                PRIMARY KEY (peer_id, user_id, kind)
+            )
+        '''
+        if row is None:
+            self._conn.execute(create_sql)
+            return
+        columns = [str(col['name']) for col in self._conn.execute('PRAGMA table_info(eaten)')]
+        if 'kind' in columns:
+            return
+        self._conn.execute('ALTER TABLE eaten RENAME TO eaten_legacy')
+        self._conn.execute(create_sql)
+        self._conn.execute(
+            '''
+            INSERT INTO eaten (peer_id, user_id, kind, total, last_at)
+            SELECT peer_id, user_id, 'chili', total, last_at FROM eaten_legacy
+            '''
+        )
+        self._conn.execute('DROP TABLE eaten_legacy')
+
     # --- статистика по (беседа, пользователь) ---
 
-    def get_progress(self, peer_id: int, user_id: int) -> tuple[int, int | None]:
+    def get_progress(self, peer_id: int, user_id: int,
+                     kind: str = 'chili') -> tuple[int, int | None]:
         """Возвращает (сколько всего съедено в этой беседе, время последней попытки)."""
         row = self._conn.execute(
-            'SELECT total, last_at FROM eaten WHERE peer_id = ? AND user_id = ?',
-            (int(peer_id), int(user_id)),
+            'SELECT total, last_at FROM eaten WHERE peer_id = ? AND user_id = ? AND kind = ?',
+            (int(peer_id), int(user_id), str(kind)),
         ).fetchone()
         if row is None:
             return 0, None
         return int(row['total']), (None if row['last_at'] is None else int(row['last_at']))
 
-    def apply_eat(self, peer_id: int, user_id: int, amount: int, now: int) -> int:
-        """Прибавляет amount чили и запоминает время попытки. Возвращает новый итог."""
-        total, _ = self.get_progress(peer_id, user_id)
+    def apply_eat(self, peer_id: int, user_id: int, amount: int, now: int,
+                  kind: str = 'chili') -> int:
+        """Прибавляет amount продукта kind, пишет событие и время попытки. Возвращает новый итог."""
+        total, _ = self.get_progress(peer_id, user_id, kind)
         new_total = total + int(amount)
         self._conn.execute(
             '''
-            INSERT INTO eaten (peer_id, user_id, total, last_at)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(peer_id, user_id) DO UPDATE SET
+            INSERT INTO eaten (peer_id, user_id, kind, total, last_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(peer_id, user_id, kind) DO UPDATE SET
                 total = excluded.total,
                 last_at = excluded.last_at
             ''',
-            (int(peer_id), int(user_id), new_total, int(now)),
+            (int(peer_id), int(user_id), str(kind), new_total, int(now)),
+        )
+        self._conn.execute(
+            'INSERT INTO eats (peer_id, user_id, kind, amount, at) VALUES (?, ?, ?, ?, ?)',
+            (int(peer_id), int(user_id), str(kind), int(amount), int(now)),
         )
         self._conn.commit()
         return new_total
 
-    def get_top(self, peer_id: int, limit: int = 10) -> list[tuple[int, int]]:
-        """Топ беседы по съеденным чили: [(user_id, total), ...] от большего к меньшему."""
-        rows = self._conn.execute(
-            'SELECT user_id, total FROM eaten WHERE peer_id = ? AND total > 0 '
-            'ORDER BY total DESC, user_id ASC LIMIT ?',
-            (int(peer_id), int(limit)),
-        ).fetchall()
+    def get_top(self, peer_id: int, limit: int = 10, kind: str = 'chili',
+                since: int | None = None) -> list[tuple[int, int]]:
+        """Топ беседы: [(user_id, total), ...] от большего к меньшему.
+
+        since=None — за всё время (таблица eaten); since=<timestamp> — сумма
+        событий из eats с at >= since (например, за последнюю неделю).
+        """
+        if since is None:
+            rows = self._conn.execute(
+                'SELECT user_id, total FROM eaten '
+                'WHERE peer_id = ? AND kind = ? AND total > 0 '
+                'ORDER BY total DESC, user_id ASC LIMIT ?',
+                (int(peer_id), str(kind), int(limit)),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                'SELECT user_id, SUM(amount) AS total FROM eats '
+                'WHERE peer_id = ? AND kind = ? AND at >= ? '
+                'GROUP BY user_id HAVING SUM(amount) > 0 '
+                'ORDER BY total DESC, user_id ASC LIMIT ?',
+                (int(peer_id), str(kind), int(since), int(limit)),
+            ).fetchall()
         return [(int(row['user_id']), int(row['total'])) for row in rows]
 
     # --- кэш имён пользователей ---

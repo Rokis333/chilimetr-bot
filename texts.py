@@ -38,14 +38,10 @@ CHAT_ONLY_TEXT = (
     'ему права администратора — тогда он начнёт считать перчики.'
 )
 
-# Ответ на команду !Топ чили.
-TOP_HEADER = '📈 Топ чили на сегодня:'
-TOP_LIMIT = 10
-
-# Если в беседе ещё никто не съел ни одного чили.
-TOP_EMPTY_TEXT = (
-    '📈 Топ чили на сегодня:\n'
-    'Пока пусто — никто ещё не съел ни одного чили. Напиши !чили и стань первым!'
+# То же для пельменей.
+PELMENI_CHAT_ONLY_TEXT = (
+    'Команда !пельмени работает в беседах. Добавьте бота в беседу и выдайте '
+    'ему права администратора — тогда он начнёт считать пельмени.'
 )
 
 # Ответ в личном диалоге сообщества, если !Топ чили написали не в беседе.
@@ -54,7 +50,30 @@ TOP_CHAT_ONLY_TEXT = (
     'ему права администратора — тогда он покажет топ.'
 )
 
+PELMENI_TOP_CHAT_ONLY_TEXT = (
+    'Команда !Топ пельмени работает в беседах. Добавьте бота в беседу и выдайте '
+    'ему права администратора — тогда он покажет топ.'
+)
+
+CHAT_ONLY_TEXTS = {
+    'chili': CHAT_ONLY_TEXT,
+    'pelmeni': PELMENI_CHAT_ONLY_TEXT,
+}
+
+TOP_CHAT_ONLY_TEXTS = {
+    'chili': TOP_CHAT_ONLY_TEXT,
+    'pelmeni': PELMENI_TOP_CHAT_ONLY_TEXT,
+}
+
+# Топы: количество мест, медали и названия продуктов.
+TOP_LIMIT = 10
 _TOP_MEDALS = ('🏆', '🥈', '🥉')
+
+_KIND_TITLES = {'chili': 'чили', 'pelmeni': 'пельменей'}
+_KIND_GENITIVE = {'chili': 'чили', 'pelmeni': 'пельменей'}
+_KIND_ONE = {'chili': 'чили', 'pelmeni': 'пельменя'}
+_KIND_EMOJI = {'chili': '🌶️', 'pelmeni': '🥟'}
+_KIND_COMMANDS = {'chili': '!чили', 'pelmeni': '!пельмени'}
 
 # Слова, которые считаются командой «Начать», если payload не пришёл.
 START_WORDS = ('начать', 'start', '/start', '!start', '!начать')
@@ -63,31 +82,69 @@ START_WORDS = ('начать', 'start', '/start', '!start', '!начать')
 FALLBACK_NAME = 'Игрок'
 
 
-def eat_success_text(name: str, count: int, total: int) -> str:
-    """Сообщение, когда час прошёл и пользователь «съел» чили."""
+def _pelmeni_word(count: int) -> str:
+    """Винительный падеж для числа: 1 пельмень, 2 пельменя, 5 пельменей."""
+    n = abs(int(count))
+    if n % 10 == 1 and n % 100 != 11:
+        return 'пельмень'
+    if 2 <= n % 10 <= 4 and not 12 <= n % 100 <= 14:
+        return 'пельменя'
+    return 'пельменей'
+
+
+def _eaten_word(kind: str, count: int) -> str:
+    if kind == 'pelmeni':
+        return _pelmeni_word(count)
+    return 'чили'
+
+
+def eat_success_text(name: str, count: int, total: int, kind: str = 'chili') -> str:
+    """Сообщение, когда час прошёл и пользователь «съел» продукт."""
+    emoji = _KIND_EMOJI.get(kind, _KIND_EMOJI['chili'])
+    word = _eaten_word(kind, count)
     return (
-        f'{name}, ты съел {count} чили. Съедено всего - {total} шт. 🌶️\n'
+        f'{name}, ты съел {count} {word}. Съедено всего - {total} шт. {emoji}\n'
         'Следующая попытка через 1 час'
     )
 
 
-def eat_cooldown_text(name: str, time_left: str, total: int) -> str:
-    """Сообщение, когда пользователь пытается есть чили раньше чем через час."""
+def eat_cooldown_text(name: str, time_left: str, total: int, kind: str = 'chili') -> str:
+    """Сообщение, когда пользователь пытается есть раньше чем через час."""
+    emoji = _KIND_EMOJI.get(kind, _KIND_EMOJI['chili'])
+    genitive = _KIND_GENITIVE.get(kind, _KIND_GENITIVE['chili'])
     return (
-        f'{name}, ты не можешь съесть столько чили за один раз. '
+        f'{name}, ты не можешь съесть столько {genitive} за один раз. '
         f'Повтори через {time_left}\n'
-        f'Съедено всего - {total} шт. 🌶️'
+        f'Съедено всего - {total} шт. {emoji}'
     )
 
 
-def top_text(names: list[str]) -> str:
-    """Сообщение с топом: первые три места с медалями, остальные — просто номерами."""
-    if not names:
-        return TOP_EMPTY_TEXT
-    lines = [TOP_HEADER]
-    for place, name in enumerate(names[:TOP_LIMIT], start=1):
-        if place <= len(_TOP_MEDALS):
-            lines.append(f'{_TOP_MEDALS[place - 1]} {place}. {name}')
-        else:
-            lines.append(f'{place}. {name}')
+def _top_entries_lines(entries: list[tuple[str, int]]) -> list[str]:
+    lines: list[str] = []
+    for place, (name, total) in enumerate(entries[:TOP_LIMIT], start=1):
+        medal = f'{_TOP_MEDALS[place - 1]} ' if place <= len(_TOP_MEDALS) else ''
+        lines.append(f'{medal}{place}. {name} - {total} шт.')
+    return lines
+
+
+def top_text(kind: str, all_time: list[tuple[str, int]],
+             week: list[tuple[str, int]]) -> str:
+    """Сообщение с топом «за всё время» и «за неделю» для продукта kind."""
+    title = _KIND_TITLES.get(kind, _KIND_TITLES['chili'])
+    one = _KIND_ONE.get(kind, _KIND_ONE['chili'])
+    cmd = _KIND_COMMANDS.get(kind, _KIND_COMMANDS['chili'])
+
+    lines = [f'📈 Топ {title} за всё время:']
+    if all_time:
+        lines.extend(_top_entries_lines(all_time))
+    else:
+        lines.append(
+            f'Пока пусто — никто ещё не съел ни одного {one}. Напиши {cmd} и стань первым!'
+        )
+    lines.append('')
+    lines.append(f'📈 Топ {title} за неделю:')
+    if week:
+        lines.extend(_top_entries_lines(week))
+    else:
+        lines.append(f'За последние 7 дней никто не съел ни одного {one}. Напиши {cmd}!')
     return '\n'.join(lines)

@@ -23,22 +23,23 @@ from typing import Any, Callable, Mapping, Optional
 import requests
 
 from game import (
+    KIND_CHILI,
     format_remaining,
-    is_chili_command,
     is_start_command,
-    is_top_command,
+    parse_eat_command,
+    parse_top_command,
     remaining_seconds,
 )
 from keyboards import dumps as keyboard_dumps
 from keyboards import invite_keyboard
 from storage import Storage
 from texts import (
-    CHAT_ONLY_TEXT,
+    CHAT_ONLY_TEXTS,
     FALLBACK_NAME,
     INVITE_HINT,
     OUTDATED_BUTTON_HINT,
     START_TEXT,
-    TOP_CHAT_ONLY_TEXT,
+    TOP_CHAT_ONLY_TEXTS,
     eat_cooldown_text,
     eat_success_text,
     top_text,
@@ -58,6 +59,9 @@ NAME_CACHE_TTL_SECONDS = 30 * 24 * 3600
 # В ВК peer_id беседы (чата) = 2 000 000 000 + chat_id. Всё меньше — личный диалог
 # (в сообщениях сообществу peer_id равен id пользователя, а не id сообщества).
 CHAT_PEER_ID_MIN = 2_000_000_000
+
+# «Топ за неделю» — события за последние 7 суток (скользящее окно).
+WEEK_SECONDS = 7 * 24 * 3600
 
 
 class ConfigError(ValueError):
@@ -312,15 +316,21 @@ class ChilimetrBot:
     def _handle_dialog(self, peer_id: int, text: str, payload: dict) -> None:
         if is_start_command(payload, text):
             self.send_start(peer_id)
-        elif is_top_command(text):
+            return
+        top_kind = parse_top_command(text)
+        if top_kind is not None:
             # Топ считается по беседе — в личном диалоге подсказываем и даём кнопку.
-            self._send_message(peer_id, TOP_CHAT_ONLY_TEXT, keyboard=self._invite_keyboard_json())
-        elif is_chili_command(text):
+            self._send_message(peer_id, TOP_CHAT_ONLY_TEXTS[top_kind],
+                               keyboard=self._invite_keyboard_json())
+            return
+        kind = parse_eat_command(text)
+        if kind is not None:
             # Команда игровая и работает в беседах — подсказываем и даём кнопку.
-            self._send_message(peer_id, CHAT_ONLY_TEXT, keyboard=self._invite_keyboard_json())
-        else:
-            # Любое другое сообщение в диалоге — показываем приветствие с кнопкой.
-            self.send_start(peer_id)
+            self._send_message(peer_id, CHAT_ONLY_TEXTS[kind],
+                               keyboard=self._invite_keyboard_json())
+            return
+        # Любое другое сообщение в диалоге — показываем приветствие с кнопкой.
+        self.send_start(peer_id)
 
     def send_start(self, peer_id: int) -> None:
         self._send_message(peer_id, START_TEXT, keyboard=self._invite_keyboard_json())
@@ -328,31 +338,40 @@ class ChilimetrBot:
     # --- беседы (чаты) ---
 
     def _handle_chat_message(self, peer_id: int, user_id: int, text: str) -> None:
-        if is_top_command(text):
-            self.send_top(peer_id)
+        top_kind = parse_top_command(text)
+        if top_kind is not None:
+            self.send_top(peer_id, top_kind)
             return
-        if not is_chili_command(text):
+        kind = parse_eat_command(text)
+        if kind is None:
             return
         now = int(self.clock())
         name = self._display_name(user_id, now)
-        total, last_at = self.storage.get_progress(peer_id, user_id)
+        total, last_at = self.storage.get_progress(peer_id, user_id, kind)
         left = remaining_seconds(last_at, now, self.config.cooldown_seconds)
         if left > 0:
-            reply = eat_cooldown_text(name, format_remaining(left), total)
+            reply = eat_cooldown_text(name, format_remaining(left), total, kind)
             self._send_message(peer_id, reply)
             return
 
         count = self.rng.randint(self.config.min_count, self.config.max_count)
-        new_total = self.storage.apply_eat(peer_id, user_id, count, now)
-        reply = eat_success_text(name, count, new_total)
+        new_total = self.storage.apply_eat(peer_id, user_id, count, now, kind)
+        reply = eat_success_text(name, count, new_total, kind)
         self._send_message(peer_id, reply)
 
-    def send_top(self, peer_id: int) -> None:
-        """Отправляет в беседу топ-10 игроков по съеденным чили."""
+    def send_top(self, peer_id: int, kind: str = KIND_CHILI) -> None:
+        """Отправляет в беседу топ-10 за всё время и за неделю для продукта kind."""
         now = int(self.clock())
-        rows = self.storage.get_top(peer_id, limit=10)
-        names = [self._display_name(uid, now) for uid, _ in rows]
-        self._send_message(peer_id, top_text(names))
+        all_time_rows = self.storage.get_top(peer_id, limit=10, kind=kind)
+        week_rows = self.storage.get_top(peer_id, limit=10, kind=kind,
+                                          since=now - WEEK_SECONDS)
+        names: dict[int, str] = {}
+        for uid, _ in list(all_time_rows) + list(week_rows):
+            if uid not in names:
+                names[uid] = self._display_name(uid, now)
+        all_time = [(names[uid], total) for uid, total in all_time_rows]
+        week = [(names[uid], total) for uid, total in week_rows]
+        self._send_message(peer_id, top_text(kind, all_time, week))
 
     def _display_name(self, user_id: int, now: int) -> str:
         cached_name, updated_at = self.storage.get_user(user_id)

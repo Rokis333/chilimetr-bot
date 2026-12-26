@@ -7,25 +7,52 @@ import re
 
 from texts import START_WORDS
 
-# !чили, /чили, !Чили, «  /ЧИЛИ  ». Регистр не важен, пробелы по краям допускаются.
-CHILI_COMMAND_RE = re.compile(r'^\s*[!/]\s*чили\s*$', re.IGNORECASE)
+# Виды продуктов: статистика и таймеры у каждого свои.
+KIND_CHILI = 'chili'
+KIND_PELMENI = 'pelmeni'
 
-# !Топ чили, /Топ чили — регистр не важен, пробелы по краям допускаются.
-TOP_COMMAND_RE = re.compile(r'^\s*[!/]\s*топ\s+чили\s*$', re.IGNORECASE)
+_EAT_WORDS = {'чили': KIND_CHILI, 'пельмени': KIND_PELMENI}
+
+# !чили, /чили, !пельмени, /пельмени — регистр не важен, пробелы по краям допускаются.
+EAT_COMMAND_RE = re.compile(r'^\s*[!/]\s*(чили|пельмени)\s*$', re.IGNORECASE)
+
+# !Топ чили, /Топ пельмени — регистр не важен, пробелы по краям допускаются.
+TOP_COMMAND_RE = re.compile(r'^\s*[!/]\s*топ\s+(чили|пельмени)\s*$', re.IGNORECASE)
 
 # Винительный падеж: «Повтори через 1 минуту 1 секунду», «через 2 минуты 5 секунд».
 _MINUTE_FORMS = ('минуту', 'минуты', 'минут')
 _SECOND_FORMS = ('секунду', 'секунды', 'секунд')
 
 
+def parse_eat_command(text: str | None) -> str | None:
+    """Вид продукта из команды !чили/!пельмени или None."""
+    if not text:
+        return None
+    match = EAT_COMMAND_RE.match(text)
+    return _EAT_WORDS.get(match.group(1).lower()) if match else None
+
+
+def parse_top_command(text: str | None) -> str | None:
+    """Вид продукта из команды !Топ чили/!Топ пельмени или None."""
+    if not text:
+        return None
+    match = TOP_COMMAND_RE.match(text)
+    return _EAT_WORDS.get(match.group(1).lower()) if match else None
+
+
 def is_chili_command(text: str | None) -> bool:
     """True, если текст — команда !чили или /чили (без учёта регистра)."""
-    return bool(text) and CHILI_COMMAND_RE.match(text) is not None
+    return parse_eat_command(text) == KIND_CHILI
+
+
+def is_pelmeni_command(text: str | None) -> bool:
+    """True, если текст — команда !пельмени или /пельмени (без учёта регистра)."""
+    return parse_eat_command(text) == KIND_PELMENI
 
 
 def is_top_command(text: str | None) -> bool:
-    """True, если текст — команда !Топ чили или /Топ чили (без учёта регистра)."""
-    return bool(text) and TOP_COMMAND_RE.match(text) is not None
+    """True, если текст — команда !Топ чили или !Топ пельмени (без учёта регистра)."""
+    return parse_top_command(text) is not None
 
 
 def plural_ru(number: int, forms: tuple[str, str, str]) -> str:
