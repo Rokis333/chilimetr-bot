@@ -52,6 +52,10 @@ FATAL_API_CODES = {5, 15, 27}
 # Как часто обновлять имя пользователя в кэше (30 дней).
 NAME_CACHE_TTL_SECONDS = 30 * 24 * 3600
 
+# В ВК peer_id беседы (чата) = 2 000 000 000 + chat_id. Всё меньше — личный диалог
+# (в сообщениях сообществу peer_id равен id пользователя, а не id сообщества).
+CHAT_PEER_ID_MIN = 2_000_000_000
+
 
 class ConfigError(ValueError):
     """Неверная или неполная конфигурация бота."""
@@ -269,7 +273,7 @@ class ChilimetrBot:
         text = message.get('text') or ''
         payload = parse_payload(message.get('payload'))
 
-        if peer_id == self.config.group_id:
+        if peer_id == self.config.group_id or peer_id < CHAT_PEER_ID_MIN:
             self._handle_dialog(peer_id, text, payload)
         else:
             self._handle_chat_message(peer_id, from_id, text)
