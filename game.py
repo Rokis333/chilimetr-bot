@@ -19,6 +19,9 @@ EAT_COMMAND_RE = re.compile(r'^\s*[!/]\s*(чили|пельмени)\s*$', re.IG
 # !Топ чили, /Топ пельмени — регистр не важен, пробелы по краям допускаются.
 TOP_COMMAND_RE = re.compile(r'^\s*[!/]\s*топ\s+(чили|пельмени)\s*$', re.IGNORECASE)
 
+# !общий чили, /общий пельмени — общий топ по всем беседам.
+GLOBAL_TOP_COMMAND_RE = re.compile(r'^\s*[!/]\s*общий\s+(чили|пельмени)\s*$', re.IGNORECASE)
+
 # !Профиль, /Профиль — регистр не важен, пробелы по краям допускаются.
 PROFILE_COMMAND_RE = re.compile(r'^\s*[!/]\s*профиль\s*$', re.IGNORECASE)
 
@@ -43,6 +46,14 @@ def parse_top_command(text: str | None) -> str | None:
     return _EAT_WORDS.get(match.group(1).lower()) if match else None
 
 
+def parse_global_top_command(text: str | None) -> str | None:
+    """Вид продукта из команды !общий чили/!общий пельмени или None."""
+    if not text:
+        return None
+    match = GLOBAL_TOP_COMMAND_RE.match(text)
+    return _EAT_WORDS.get(match.group(1).lower()) if match else None
+
+
 def is_chili_command(text: str | None) -> bool:
     """True, если текст — команда !чили или /чили (без учёта регистра)."""
     return parse_eat_command(text) == KIND_CHILI
@@ -56,6 +67,11 @@ def is_pelmeni_command(text: str | None) -> bool:
 def is_top_command(text: str | None) -> bool:
     """True, если текст — команда !Топ чили или !Топ пельмени (без учёта регистра)."""
     return parse_top_command(text) is not None
+
+
+def is_global_top_command(text: str | None) -> bool:
+    """True, если текст — команда !общий чили или !общий пельмени (без учёта регистра)."""
+    return parse_global_top_command(text) is not None
 
 
 def is_profile_command(text: str | None) -> bool:

@@ -177,6 +177,31 @@ class Storage:
             ).fetchall()
         return [(int(row['user_id']), int(row['total'])) for row in rows]
 
+    def get_global_top(self, limit: int = 10, kind: str = 'chili',
+                       since: int | None = None) -> list[tuple[int, int]]:
+        """Общий топ по всем беседам: [(user_id, total), ...] от большего к меньшему.
+
+        since=None — за всё время (сумма eaten по всем беседам); since=<timestamp> —
+        сумма событий из eats с at >= since (например, за последнюю неделю).
+        """
+        if since is None:
+            rows = self._conn.execute(
+                'SELECT user_id, SUM(total) AS total FROM eaten '
+                'WHERE kind = ? AND total > 0 '
+                'GROUP BY user_id HAVING SUM(total) > 0 '
+                'ORDER BY total DESC, user_id ASC LIMIT ?',
+                (str(kind), int(limit)),
+            ).fetchall()
+        else:
+            rows = self._conn.execute(
+                'SELECT user_id, SUM(amount) AS total FROM eats '
+                'WHERE kind = ? AND at >= ? '
+                'GROUP BY user_id HAVING SUM(amount) > 0 '
+                'ORDER BY total DESC, user_id ASC LIMIT ?',
+                (str(kind), int(since), int(limit)),
+            ).fetchall()
+        return [(int(row['user_id']), int(row['total'])) for row in rows]
+
     def get_user_week_total(self, peer_id: int, user_id: int, kind: str,
                             since: int) -> int:
         """Сколько продукта kind пользователь съел в беседе начиная с since."""

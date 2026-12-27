@@ -61,6 +61,17 @@ PROFILE_CHAT_ONLY_TEXT = (
     'ему права администратора — тогда он покажет твой профиль.'
 )
 
+# Ответ в личном диалоге сообщества, если !общий чили/!общий пельмени написали не в беседе.
+GLOBAL_TOP_CHAT_ONLY_TEXT = (
+    'Команда !общий чили работает в беседах. Добавьте бота в беседу и выдайте '
+    'ему права администратора — тогда он покажет общий топ.'
+)
+
+GLOBAL_TOP_PELMENI_CHAT_ONLY_TEXT = (
+    'Команда !общий пельмени работает в беседах. Добавьте бота в беседу и выдайте '
+    'ему права администратора — тогда он покажет общий топ.'
+)
+
 CHAT_ONLY_TEXTS = {
     'chili': CHAT_ONLY_TEXT,
     'pelmeni': PELMENI_CHAT_ONLY_TEXT,
@@ -69,6 +80,11 @@ CHAT_ONLY_TEXTS = {
 TOP_CHAT_ONLY_TEXTS = {
     'chili': TOP_CHAT_ONLY_TEXT,
     'pelmeni': PELMENI_TOP_CHAT_ONLY_TEXT,
+}
+
+GLOBAL_TOP_CHAT_ONLY_TEXTS = {
+    'chili': GLOBAL_TOP_CHAT_ONLY_TEXT,
+    'pelmeni': GLOBAL_TOP_PELMENI_CHAT_ONLY_TEXT,
 }
 
 # Топы: количество мест, медали и названия продуктов.
@@ -86,6 +102,14 @@ START_WORDS = ('начать', 'start', '/start', '!start', '!начать')
 
 # Имя, если не удалось получить имя пользователя через VK API.
 FALLBACK_NAME = 'Игрок'
+
+
+def user_mention(user_id: int, name: str) -> str:
+    """Кликабельное упоминание пользователя ВК: [id123|Иван] — ведёт на его страницу."""
+    safe_name = str(name).replace('[', '').replace(']', '').replace('|', ' ').strip()
+    if not safe_name:
+        safe_name = FALLBACK_NAME
+    return f'[id{int(user_id)}|{safe_name}]'
 
 
 def _pelmeni_word(count: int) -> str:
@@ -133,14 +157,13 @@ def _top_entries_lines(entries: list[tuple[str, int]]) -> list[str]:
     return lines
 
 
-def top_text(kind: str, all_time: list[tuple[str, int]],
-             week: list[tuple[str, int]]) -> str:
-    """Сообщение с топом «за всё время» и «за неделю» для продукта kind."""
+def _top_text(kind: str, all_time: list[tuple[str, int]],
+              week: list[tuple[str, int]], scope: str) -> str:
     title = _KIND_TITLES.get(kind, _KIND_TITLES['chili'])
     one = _KIND_ONE.get(kind, _KIND_ONE['chili'])
     cmd = _KIND_COMMANDS.get(kind, _KIND_COMMANDS['chili'])
 
-    lines = [f'📈 Топ {title} за всё время:']
+    lines = [f'📈 {scope} {title} за всё время:']
     if all_time:
         lines.extend(_top_entries_lines(all_time))
     else:
@@ -148,12 +171,24 @@ def top_text(kind: str, all_time: list[tuple[str, int]],
             f'Пока пусто — никто ещё не съел ни одного {one}. Напиши {cmd} и стань первым!'
         )
     lines.append('')
-    lines.append(f'📈 Топ {title} за неделю:')
+    lines.append(f'📈 {scope} {title} за неделю:')
     if week:
         lines.extend(_top_entries_lines(week))
     else:
         lines.append(f'За последние 7 дней никто не съел ни одного {one}. Напиши {cmd}!')
     return '\n'.join(lines)
+
+
+def top_text(kind: str, all_time: list[tuple[str, int]],
+             week: list[tuple[str, int]]) -> str:
+    """Сообщение с топом «за всё время» и «за неделю» для продукта kind."""
+    return _top_text(kind, all_time, week, 'Топ')
+
+
+def global_top_text(kind: str, all_time: list[tuple[str, int]],
+                    week: list[tuple[str, int]]) -> str:
+    """Сообщение с общим топом по всем беседам «за всё время» и «за неделю»."""
+    return _top_text(kind, all_time, week, 'Общий топ')
 
 
 # Разделитель в «Профиле» — 23 дефиса, как в ТЗ.

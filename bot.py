@@ -29,6 +29,7 @@ from game import (
     is_profile_command,
     is_start_command,
     parse_eat_command,
+    parse_global_top_command,
     parse_top_command,
     remaining_seconds,
 )
@@ -38,6 +39,7 @@ from storage import Storage
 from texts import (
     CHAT_ONLY_TEXTS,
     FALLBACK_NAME,
+    GLOBAL_TOP_CHAT_ONLY_TEXTS,
     INVITE_HINT,
     OUTDATED_BUTTON_HINT,
     PROFILE_CHAT_ONLY_TEXT,
@@ -45,8 +47,10 @@ from texts import (
     TOP_CHAT_ONLY_TEXTS,
     eat_cooldown_text,
     eat_success_text,
+    global_top_text,
     profile_text,
     top_text,
+    user_mention,
 )
 from vk_client import VkApiError, VkClient
 
@@ -327,6 +331,12 @@ class ChilimetrBot:
             self._send_message(peer_id, TOP_CHAT_ONLY_TEXTS[top_kind],
                                keyboard=self._invite_keyboard_json())
             return
+        global_kind = parse_global_top_command(text)
+        if global_kind is not None:
+            # Общий топ тоже показываем только в беседе — подсказываем и даём кнопку.
+            self._send_message(peer_id, GLOBAL_TOP_CHAT_ONLY_TEXTS[global_kind],
+                               keyboard=self._invite_keyboard_json())
+            return
         if is_profile_command(text):
             # Профиль тоже считается по беседе — подсказываем и даём кнопку.
             self._send_message(peer_id, PROFILE_CHAT_ONLY_TEXT,
@@ -350,6 +360,10 @@ class ChilimetrBot:
         if is_profile_command(text):
             self.send_profile(peer_id, user_id)
             return
+        global_kind = parse_global_top_command(text)
+        if global_kind is not None:
+            self.send_global_top(peer_id, global_kind)
+            return
         top_kind = parse_top_command(text)
         if top_kind is not None:
             self.send_top(peer_id, top_kind)
@@ -358,7 +372,7 @@ class ChilimetrBot:
         if kind is None:
             return
         now = int(self.clock())
-        name = self._display_name(user_id, now)
+        name = user_mention(user_id, self._display_name(user_id, now))
         total, last_at = self.storage.get_progress(peer_id, user_id, kind)
         left = remaining_seconds(last_at, now, self.config.cooldown_seconds)
         if left > 0:
@@ -380,10 +394,24 @@ class ChilimetrBot:
         names: dict[int, str] = {}
         for uid, _ in list(all_time_rows) + list(week_rows):
             if uid not in names:
-                names[uid] = self._display_name(uid, now)
+                names[uid] = user_mention(uid, self._display_name(uid, now))
         all_time = [(names[uid], total) for uid, total in all_time_rows]
         week = [(names[uid], total) for uid, total in week_rows]
         self._send_message(peer_id, top_text(kind, all_time, week))
+
+    def send_global_top(self, peer_id: int, kind: str = KIND_CHILI) -> None:
+        """Отправляет в беседу общий топ-10 по всем беседам за всё время и за неделю."""
+        now = int(self.clock())
+        all_time_rows = self.storage.get_global_top(limit=10, kind=kind)
+        week_rows = self.storage.get_global_top(limit=10, kind=kind,
+                                                  since=now - WEEK_SECONDS)
+        names: dict[int, str] = {}
+        for uid, _ in list(all_time_rows) + list(week_rows):
+            if uid not in names:
+                names[uid] = user_mention(uid, self._display_name(uid, now))
+        all_time = [(names[uid], total) for uid, total in all_time_rows]
+        week = [(names[uid], total) for uid, total in week_rows]
+        self._send_message(peer_id, global_top_text(kind, all_time, week))
 
     def send_profile(self, peer_id: int, user_id: int) -> None:
         """Отправляет в беседу профиль пользователя: за всё время и за неделю."""
