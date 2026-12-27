@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import base64
 import sqlite3
 import time
 from pathlib import Path
@@ -21,12 +22,36 @@ class Storage:
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._restore_from_b64()
         self._backup_dir = self.db_path.parent / 'backups'
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
         self._last_backup_at = time.time()
         self.make_backup()
+
+    def _restore_from_b64(self) -> None:
+        """Если файла БД ещё нет, но рядом лежит <имя>.b64 — распаковывает снимок."""
+        if self.db_path.exists():
+            return
+        src = self.db_path.with_name(self.db_path.name + '.b64')
+        if not src.is_file():
+            return
+        try:
+            data = base64.b64decode(src.read_bytes())
+        except (OSError, ValueError):
+            return
+        if not data:
+            return
+        tmp = self.db_path.with_name(self.db_path.name + '.restore')
+        try:
+            tmp.write_bytes(data)
+            tmp.replace(self.db_path)
+        except OSError:
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
     def _init_schema(self) -> None:
         # Без WAL: после каждого коммита все данные в одном файле chilimetr.sqlite3 —
