@@ -156,8 +156,8 @@ def top_text(kind: str, all_time: list[tuple[str, int]],
     return '\n'.join(lines)
 
 
-# Разделитель в «Профиле» — 112 дефисов, как в ТЗ.
-PROFILE_SEPARATOR = '-' * 112
+# Разделитель в «Профиле» — 23 дефиса, как в ТЗ.
+PROFILE_SEPARATOR = '-' * 23
 
 
 def profile_text(chili_all: int, pelmeni_all: int,
@@ -166,11 +166,11 @@ def profile_text(chili_all: int, pelmeni_all: int,
     chili_emoji = _KIND_EMOJI['chili']
     pelmeni_emoji = _KIND_EMOJI['pelmeni']
     return (
-        f'За всё время ты съел {chili_all} чили {chili_emoji}\n'
-        f'За всё время ты съел {pelmeni_all} пельменей {pelmeni_emoji}\n'
+        f'- За всё время ты съел {chili_all} чили {chili_emoji}\n'
+        f'- За всё время ты съел {pelmeni_all} пельменей {pelmeni_emoji}\n'
         f'{PROFILE_SEPARATOR}\n'
-        f'За неделю ты съел {chili_week} чили {chili_emoji}\n'
-        f'За неделю ты съел {pelmeni_week} пельменей {pelmeni_emoji}\n'
+        f'- За неделю ты съел {chili_week} чили {chili_emoji}\n'
+        f'- За неделю ты съел {pelmeni_week} пельменей {pelmeni_emoji}\n'
         '\n'
         'Что бы съесть чили напиши !чили\n'
         'Что бы съесть пельменей напиши !пельмени'
