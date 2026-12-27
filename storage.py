@@ -9,20 +9,31 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from pathlib import Path
+
+# Резервные копии: снимок при старте и не чаще раза в час, храним последние N.
+BACKUP_KEEP = 30
+BACKUP_INTERVAL_SECONDS = 3600
 
 
 class Storage:
     def __init__(self, db_path: str | Path):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._backup_dir = self.db_path.parent / 'backups'
         self._conn = sqlite3.connect(str(self.db_path))
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
+        self._last_backup_at = time.time()
+        self.make_backup()
 
     def _init_schema(self) -> None:
-        self._conn.execute('PRAGMA journal_mode=WAL')
-        self._conn.execute('PRAGMA synchronous=NORMAL')
+        # Без WAL: после каждого коммита все данные в одном файле chilimetr.sqlite3 —
+        # его можно копировать и переносить без -wal/-shm.
+        self._conn.execute('PRAGMA journal_mode=DELETE')
+        self._conn.execute('PRAGMA synchronous=FULL')
+        self._conn.execute('PRAGMA busy_timeout=5000')
         self._migrate_eaten_table()
         self._conn.execute(
             '''
@@ -114,6 +125,7 @@ class Storage:
             (int(peer_id), int(user_id), str(kind), int(amount), int(now)),
         )
         self._conn.commit()
+        self._maybe_backup(now)
         return new_total
 
     def get_top(self, peer_id: int, limit: int = 10, kind: str = 'chili',
@@ -167,6 +179,38 @@ class Storage:
             (int(user_id), str(first_name), int(now)),
         )
         self._conn.commit()
+
+    # --- резервные копии ---
+
+    def make_backup(self) -> Path | None:
+        """Делает согласованный снимок БД в data/backups/ и удаляет старые снимки."""
+        try:
+            self._backup_dir.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime('%Y%m%d-%H%M%S')
+            dest_path = self._backup_dir / f'{self.db_path.stem}-{stamp}.sqlite3'
+            suffix = 1
+            while dest_path.exists():
+                suffix += 1
+                dest_path = self._backup_dir / f'{self.db_path.stem}-{stamp}-{suffix}.sqlite3'
+            dest = sqlite3.connect(str(dest_path))
+            try:
+                self._conn.backup(dest)
+            finally:
+                dest.close()
+            backups = sorted(self._backup_dir.glob(f'{self.db_path.stem}-*.sqlite3'))
+            for old in backups[:-BACKUP_KEEP]:
+                try:
+                    old.unlink()
+                except OSError:
+                    pass
+            return dest_path
+        except (sqlite3.Error, OSError):
+            return None
+
+    def _maybe_backup(self, now: float) -> None:
+        if float(now) - self._last_backup_at >= BACKUP_INTERVAL_SECONDS:
+            if self.make_backup() is not None:
+                self._last_backup_at = float(now)
 
     def close(self) -> None:
         self._conn.close()
