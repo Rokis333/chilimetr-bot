@@ -19,6 +19,9 @@ EAT_COMMAND_RE = re.compile(r'^\s*[!/]\s*(чили|пельмени)\s*$', re.IG
 # !Топ чили, /Топ пельмени — регистр не важен, пробелы по краям допускаются.
 TOP_COMMAND_RE = re.compile(r'^\s*[!/]\s*топ\s+(чили|пельмени)\s*$', re.IGNORECASE)
 
+# !Профиль, /Профиль — регистр не важен, пробелы по краям допускаются.
+PROFILE_COMMAND_RE = re.compile(r'^\s*[!/]\s*профиль\s*$', re.IGNORECASE)
+
 # Винительный падеж: «Повтори через 1 минуту 1 секунду», «через 2 минуты 5 секунд».
 _MINUTE_FORMS = ('минуту', 'минуты', 'минут')
 _SECOND_FORMS = ('секунду', 'секунды', 'секунд')
@@ -53,6 +56,13 @@ def is_pelmeni_command(text: str | None) -> bool:
 def is_top_command(text: str | None) -> bool:
     """True, если текст — команда !Топ чили или !Топ пельмени (без учёта регистра)."""
     return parse_top_command(text) is not None
+
+
+def is_profile_command(text: str | None) -> bool:
+    """True, если текст — команда !Профиль или /Профиль (без учёта регистра)."""
+    if not text:
+        return False
+    return PROFILE_COMMAND_RE.match(text) is not None
 
 
 def plural_ru(number: int, forms: tuple[str, str, str]) -> str:

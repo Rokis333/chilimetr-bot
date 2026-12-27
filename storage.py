@@ -177,6 +177,16 @@ class Storage:
             ).fetchall()
         return [(int(row['user_id']), int(row['total'])) for row in rows]
 
+    def get_user_week_total(self, peer_id: int, user_id: int, kind: str,
+                            since: int) -> int:
+        """Сколько продукта kind пользователь съел в беседе начиная с since."""
+        row = self._conn.execute(
+            'SELECT COALESCE(SUM(amount), 0) AS total FROM eats '
+            'WHERE peer_id = ? AND user_id = ? AND kind = ? AND at >= ?',
+            (int(peer_id), int(user_id), str(kind), int(since)),
+        ).fetchone()
+        return int(row['total']) if row is not None else 0
+
     # --- кэш имён пользователей ---
 
     def get_user(self, user_id: int) -> tuple[str | None, int | None]:

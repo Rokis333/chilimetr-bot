@@ -24,7 +24,9 @@ import requests
 
 from game import (
     KIND_CHILI,
+    KIND_PELMENI,
     format_remaining,
+    is_profile_command,
     is_start_command,
     parse_eat_command,
     parse_top_command,
@@ -38,10 +40,12 @@ from texts import (
     FALLBACK_NAME,
     INVITE_HINT,
     OUTDATED_BUTTON_HINT,
+    PROFILE_CHAT_ONLY_TEXT,
     START_TEXT,
     TOP_CHAT_ONLY_TEXTS,
     eat_cooldown_text,
     eat_success_text,
+    profile_text,
     top_text,
 )
 from vk_client import VkApiError, VkClient
@@ -323,6 +327,11 @@ class ChilimetrBot:
             self._send_message(peer_id, TOP_CHAT_ONLY_TEXTS[top_kind],
                                keyboard=self._invite_keyboard_json())
             return
+        if is_profile_command(text):
+            # Профиль тоже считается по беседе — подсказываем и даём кнопку.
+            self._send_message(peer_id, PROFILE_CHAT_ONLY_TEXT,
+                               keyboard=self._invite_keyboard_json())
+            return
         kind = parse_eat_command(text)
         if kind is not None:
             # Команда игровая и работает в беседах — подсказываем и даём кнопку.
@@ -338,6 +347,9 @@ class ChilimetrBot:
     # --- беседы (чаты) ---
 
     def _handle_chat_message(self, peer_id: int, user_id: int, text: str) -> None:
+        if is_profile_command(text):
+            self.send_profile(peer_id, user_id)
+            return
         top_kind = parse_top_command(text)
         if top_kind is not None:
             self.send_top(peer_id, top_kind)
@@ -372,6 +384,19 @@ class ChilimetrBot:
         all_time = [(names[uid], total) for uid, total in all_time_rows]
         week = [(names[uid], total) for uid, total in week_rows]
         self._send_message(peer_id, top_text(kind, all_time, week))
+
+    def send_profile(self, peer_id: int, user_id: int) -> None:
+        """Отправляет в беседу профиль пользователя: за всё время и за неделю."""
+        now = int(self.clock())
+        chili_total, _ = self.storage.get_progress(peer_id, user_id, KIND_CHILI)
+        pelmeni_total, _ = self.storage.get_progress(peer_id, user_id, KIND_PELMENI)
+        since = now - WEEK_SECONDS
+        chili_week = self.storage.get_user_week_total(peer_id, user_id, KIND_CHILI, since)
+        pelmeni_week = self.storage.get_user_week_total(peer_id, user_id, KIND_PELMENI, since)
+        self._send_message(
+            peer_id,
+            profile_text(chili_total, pelmeni_total, chili_week, pelmeni_week),
+        )
 
     def _display_name(self, user_id: int, now: int) -> str:
         cached_name, updated_at = self.storage.get_user(user_id)

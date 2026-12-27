@@ -55,6 +55,12 @@ PELMENI_TOP_CHAT_ONLY_TEXT = (
     'ему права администратора — тогда он покажет топ.'
 )
 
+# Ответ в личном диалоге сообщества, если !Профиль написали не в беседе.
+PROFILE_CHAT_ONLY_TEXT = (
+    'Команда !Профиль работает в беседах. Добавьте бота в беседу и выдайте '
+    'ему права администратора — тогда он покажет твой профиль.'
+)
+
 CHAT_ONLY_TEXTS = {
     'chili': CHAT_ONLY_TEXT,
     'pelmeni': PELMENI_CHAT_ONLY_TEXT,
@@ -148,3 +154,24 @@ def top_text(kind: str, all_time: list[tuple[str, int]],
     else:
         lines.append(f'За последние 7 дней никто не съел ни одного {one}. Напиши {cmd}!')
     return '\n'.join(lines)
+
+
+# Разделитель в «Профиле» — 112 дефисов, как в ТЗ.
+PROFILE_SEPARATOR = '-' * 112
+
+
+def profile_text(chili_all: int, pelmeni_all: int,
+                 chili_week: int, pelmeni_week: int) -> str:
+    """Профиль пользователя: итоги за всё время, за неделю и подсказки команд."""
+    chili_emoji = _KIND_EMOJI['chili']
+    pelmeni_emoji = _KIND_EMOJI['pelmeni']
+    return (
+        f'За всё время ты съел {chili_all} чили {chili_emoji}\n'
+        f'За всё время ты съел {pelmeni_all} пельменей {pelmeni_emoji}\n'
+        f'{PROFILE_SEPARATOR}\n'
+        f'За неделю ты съел {chili_week} чили {chili_emoji}\n'
+        f'За неделю ты съел {pelmeni_week} пельменей {pelmeni_emoji}\n'
+        '\n'
+        'Что бы съесть чили напиши !чили\n'
+        'Что бы съесть пельменей напиши !пельмени'
+    )
